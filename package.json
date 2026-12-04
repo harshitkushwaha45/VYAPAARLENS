@@ -1,0 +1,31 @@
+{
+  "name": "vyapaarlens-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VyapaarLens — AI Automation & Business Operations Agency + VyapaarLens Retail Multi-Tenant SaaS",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "db:local": "node scripts/local-db.mjs",
+    "db:generate": "npm --workspace=@vyapaarlens/api run db:generate",
+    "db:push": "npm --workspace=@vyapaarlens/api run db:push",
+    "db:migrate": "npm --workspace=@vyapaarlens/api run db:migrate",
+    "db:seed": "npm --workspace=@vyapaarlens/api run db:seed",
+    "dev": "node scripts/dev-all.mjs",
+    "dev:api": "npm --workspace=@vyapaarlens/api run dev",
+    "dev:agency": "npm --workspace=@vyapaarlens/agency run dev",
+    "dev:retail": "npm --workspace=@vyapaarlens/retail run dev",
+    "build": "npm --workspace=@vyapaarlens/shared run build && npm --workspace=@vyapaarlens/api run build && npm --workspace=@vyapaarlens/agency run build && npm --workspace=@vyapaarlens/retail run build",
+    "test": "npm --workspace=@vyapaarlens/api test"
+  },
+  "devDependencies": {
+    "embedded-postgres": "16.16.0-beta.19",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

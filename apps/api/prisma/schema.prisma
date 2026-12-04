@@ -1,0 +1,888 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum BusinessCategory {
+  CLOTHING
+  FOOTWEAR
+  FASHION_BOUTIQUE
+  GROCERY
+  SUPERMARKET
+  COSMETICS
+  ELECTRONICS
+  MOBILE_SHOP
+  WHOLESALE
+  DISTRIBUTOR
+  OTHER_RETAIL
+}
+
+enum UserRoleCode {
+  PLATFORM_ADMIN
+  BUSINESS_OWNER
+  STORE_MANAGER
+  STAFF_MEMBER
+  READ_ONLY_ANALYST
+}
+
+enum BusinessStatus {
+  ACTIVE
+  ONBOARDING
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum MovementReason {
+  OPENING_STOCK
+  STOCK_RECEIVED
+  SALE
+  RETURN_IN
+  DAMAGED
+  ADJUSTMENT_ADD
+  ADJUSTMENT_SUB
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+enum ImportType {
+  PRODUCTS
+  VARIANTS
+  INVENTORY
+  SALES
+  SALE_ITEMS
+  CUSTOMERS
+}
+
+enum ImportStatus {
+  PENDING
+  VALIDATED
+  IMPORTED
+  PARTIAL
+  FAILED
+}
+
+enum ConsentChannel {
+  WHATSAPP
+  EMAIL
+  SMS
+}
+
+enum ConsentStatus {
+  OPTED_IN
+  OPTED_OUT
+  PENDING
+}
+
+enum CampaignStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  SENT_SIMULATED
+  SENT_LIVE
+  CANCELLED
+}
+
+enum CustomerSegment {
+  ALL_OPTED_IN
+  NEW
+  REGULAR
+  HIGH_VALUE
+  INACTIVE
+  RETURNING
+  CATEGORY_SPECIFIC
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  SUSPENDED
+}
+
+enum LeadType {
+  CONSULTATION
+  PRODUCT_DEMO
+  CONTACT
+  PARTNERSHIP
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  DEMO_SCHEDULED
+  CONVERTED
+  CLOSED
+}
+
+enum DeadStockActionType {
+  BUNDLE
+  DISCOUNT
+  PROMOTE_VARIANT
+  INTER_STORE_TRANSFER
+  TARGET_SEGMENT
+}
+
+enum RecommendationStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  APPLIED
+}
+
+// ============================================================================
+// CORE TENANT, AUTH & RBAC ENTITIES
+// ============================================================================
+
+// 1. Business
+model Business {
+  id                  String           @id @default(cuid())
+  name                String
+  slug                String           @unique
+  ownerName           String
+  mobile              String
+  email               String
+  category            BusinessCategory @default(CLOTHING)
+  city                String
+  state               String?
+  address             String?
+  gstin               String?
+  plannedOutlets      Int              @default(1)
+  status              BusinessStatus   @default(ONBOARDING)
+  onboardingStep      Int              @default(1)
+  onboardingCompleted Boolean          @default(false)
+  storefrontEnabled   Boolean          @default(false)
+  whatsappNumber      String?
+  tagline             String?
+  currency            String           @default("INR")
+  marginFloorPercent  Decimal          @default(10.00) @db.Decimal(5, 2)
+  slowMovingDays      Int              @default(45)
+  deadStockDays       Int              @default(90)
+  ageingBucketsJson   Json?
+  industryConfigJson  Json?
+  isDemo              Boolean          @default(false)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  stores                    Store[]
+  memberships               BusinessMembership[]
+  categories                Category[]
+  brands                    Brand[]
+  suppliers                 Supplier[]
+  products                  Product[]
+  productVariants           ProductVariant[]
+  inventories               Inventory[]
+  inventoryMovements        InventoryMovement[]
+  sales                     Sale[]
+  saleItems                 SaleItem[]
+  customers                 Customer[]
+  customerConsents          CustomerConsent[]
+  importJobs                ImportJob[]
+  importErrors              ImportError[]
+  campaigns                 Campaign[]
+  campaignTemplates         CampaignTemplate[]
+  automations               Automation[]
+  businessReports           BusinessReport[]
+  aiInsights                AIInsight[]
+  deadStockRecommendations  DeadStockRecommendation[]
+  subscriptions             Subscription[]
+  auditLogs                 AuditLog[]
+  supportTickets            SupportTicket[]
+
+  @@index([status])
+  @@index([category])
+  @@index([isDemo])
+}
+
+// 2. Store
+model Store {
+  id           String   @id @default(cuid())
+  businessId   String
+  name         String
+  code         String
+  city         String
+  address      String?
+  phone        String?
+  managerName  String?
+  isPrimary    Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  business            Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  inventories         Inventory[]
+  inventoryMovements  InventoryMovement[]
+  sales               Sale[]
+  importJobs          ImportJob[]
+
+  @@unique([businessId, code])
+  @@index([businessId])
+}
+
+// 3. User
+model User {
+  id              String   @id @default(cuid())
+  fullName        String
+  email           String   @unique
+  mobile          String?
+  passwordHash    String
+  isPlatformAdmin Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  preferredLang   String   @default("en")
+  lastLoginAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  memberships          BusinessMembership[]
+  passwordResetTokens  PasswordResetToken[]
+  inventoryMovements   InventoryMovement[]
+  salesCreated         Sale[]
+  importJobs           ImportJob[]
+  aiInsights           AIInsight[]
+  reportsGenerated     BusinessReport[]
+  auditLogs            AuditLog[]
+  assignedLeads        Lead[]              @relation("LeadAssignee")
+  supportTickets       SupportTicket[]
+
+  @@index([isPlatformAdmin])
+}
+
+// 4. Role
+model Role {
+  id              String       @id @default(cuid())
+  code            UserRoleCode @unique
+  name            String
+  description     String
+  permissionsJson Json
+  isSystem        Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  memberships BusinessMembership[]
+}
+
+// 5. BusinessMembership
+model BusinessMembership {
+  id          String       @id @default(cuid())
+  businessId  String
+  userId      String
+  roleId      String
+  roleCode    UserRoleCode
+  isActive    Boolean      @default(true)
+  invitedAt   DateTime     @default(now())
+  acceptedAt  DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     Role     @relation(fields: [roleId], references: [id])
+
+  @@unique([businessId, userId])
+  @@index([businessId])
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ============================================================================
+// CATALOG & INVENTORY ENTITIES
+// ============================================================================
+
+// 6. Category
+model Category {
+  id          String   @id @default(cuid())
+  businessId  String
+  name        String
+  slug        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([businessId, slug])
+  @@index([businessId])
+}
+
+// 7. Brand
+model Brand {
+  id         String   @id @default(cuid())
+  businessId String
+  name       String
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([businessId, name])
+  @@index([businessId])
+}
+
+// 8. Supplier
+model Supplier {
+  id            String   @id @default(cuid())
+  businessId    String
+  name          String
+  contactPerson String?
+  mobile        String?
+  email         String?
+  city          String?
+  gstin         String?
+  notes         String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([businessId, name])
+  @@index([businessId])
+}
+
+// 9. Product
+model Product {
+  id                 String        @id @default(cuid())
+  businessId         String
+  categoryId         String?
+  brandId            String?
+  supplierId         String?
+  name               String
+  sku                String
+  barcode            String?
+  description        String?
+  purchaseCost       Decimal?      @db.Decimal(12, 2)
+  sellingPrice       Decimal       @db.Decimal(12, 2)
+  mrp                Decimal?      @db.Decimal(12, 2)
+  imageUrl           String?
+  status             ProductStatus @default(ACTIVE)
+  season             String?
+  industryAttributes Json?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  business                 Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category                 Category?                 @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  brand                    Brand?                    @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  supplier                 Supplier?                 @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  variants                 ProductVariant[]
+  saleItems                SaleItem[]
+  deadStockRecommendations DeadStockRecommendation[]
+
+  @@unique([businessId, sku])
+  @@index([businessId, status])
+  @@index([businessId, categoryId])
+}
+
+// 10. ProductVariant
+model ProductVariant {
+  id                 String        @id @default(cuid())
+  businessId         String
+  productId          String
+  sku                String
+  barcode            String?
+  variantName        String
+  size               String?
+  color              String?
+  design             String?
+  modelName          String?
+  purchaseCost       Decimal?      @db.Decimal(12, 2)
+  sellingPrice       Decimal?      @db.Decimal(12, 2)
+  status             ProductStatus @default(ACTIVE)
+  industryAttributes Json?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  business                 Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product                  Product                   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  inventories              Inventory[]
+  inventoryMovements       InventoryMovement[]
+  saleItems                SaleItem[]
+  deadStockRecommendations DeadStockRecommendation[]
+
+  @@unique([businessId, sku])
+  @@index([businessId, productId])
+}
+
+// 11. Inventory
+model Inventory {
+  id               String    @id @default(cuid())
+  businessId       String
+  storeId          String
+  productVariantId String
+  openingStock     Int       @default(0)
+  currentStock     Int       @default(0)
+  reorderThreshold Int       @default(5)
+  batchNumber      String?
+  expiryDate       DateTime?
+  serialNumber     String?
+  lastReceivedAt   DateTime?
+  lastSoldAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  business       Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  store          Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, storeId, productVariantId])
+  @@index([businessId, storeId])
+  @@index([businessId, currentStock])
+}
+
+// 12. InventoryMovement
+model InventoryMovement {
+  id               String         @id @default(cuid())
+  businessId       String
+  storeId          String
+  productVariantId String
+  userId           String?
+  previousQuantity Int
+  changeQuantity   Int
+  newQuantity      Int
+  reason           MovementReason
+  referenceType    String?
+  referenceId      String?
+  notes            String?
+  createdAt        DateTime       @default(now())
+
+  business       Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  store          Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+  user           User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([businessId, storeId, productVariantId])
+}
+
+// ============================================================================
+// SALES & CRM ENTITIES
+// ============================================================================
+
+// 13. Customer
+model Customer {
+  id                  String    @id @default(cuid())
+  businessId          String
+  name                String
+  mobile              String
+  email               String?
+  city                String?
+  preferredCategories String[]  @default([])
+  notes               String?
+  totalSpend          Decimal   @default(0) @db.Decimal(14, 2)
+  orderCount          Int       @default(0)
+  lastPurchaseAt      DateTime?
+  isOptedOut          Boolean   @default(false)
+  deletedAt           DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sales    Sale[]
+  consents CustomerConsent[]
+
+  @@unique([businessId, mobile])
+  @@index([businessId, lastPurchaseAt])
+}
+
+// 14. CustomerConsent
+model CustomerConsent {
+  id               String         @id @default(cuid())
+  businessId       String
+  customerId       String
+  channel          ConsentChannel
+  status           ConsentStatus
+  source           String
+  consentedAt      DateTime?
+  revokedAt        DateTime?
+  recordedByUserId String?
+  notes            String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, customerId, channel])
+  @@index([businessId, status])
+}
+
+// 15. Sale
+model Sale {
+  id              String   @id @default(cuid())
+  businessId      String
+  storeId         String
+  customerId      String?
+  createdByUserId String?
+  importJobId     String?
+  invoiceNumber   String
+  externalRef     String?
+  soldAt          DateTime
+  subtotal        Decimal  @db.Decimal(14, 2)
+  discountAmount  Decimal  @default(0) @db.Decimal(14, 2)
+  taxAmount       Decimal  @default(0) @db.Decimal(14, 2)
+  totalAmount     Decimal  @db.Decimal(14, 2)
+  paymentMethod   String   @default("CASH")
+  channel         String   @default("POS")
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  business  Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  store     Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer  Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdBy User?      @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  importJob ImportJob? @relation(fields: [importJobId], references: [id], onDelete: SetNull)
+  items     SaleItem[]
+
+  @@unique([businessId, storeId, invoiceNumber])
+  @@index([businessId, soldAt])
+  @@index([businessId, storeId, soldAt])
+}
+
+// 16. SaleItem
+model SaleItem {
+  id               String   @id @default(cuid())
+  businessId       String
+  saleId           String
+  productId        String
+  productVariantId String
+  quantity         Int
+  unitPrice        Decimal  @db.Decimal(12, 2)
+  discountAmount   Decimal  @default(0) @db.Decimal(12, 2)
+  lineTotal        Decimal  @db.Decimal(14, 2)
+  unitCostAtSale   Decimal? @db.Decimal(12, 2)
+  serialNumber     String?
+  createdAt        DateTime @default(now())
+
+  business       Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sale           Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product        Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, productId])
+  @@index([businessId, productVariantId])
+  @@index([saleId])
+}
+
+// ============================================================================
+// IMPORT ENGINE ENTITIES
+// ============================================================================
+
+// 17. ImportJob
+model ImportJob {
+  id                String       @id @default(cuid())
+  businessId        String
+  storeId           String?
+  uploadedByUserId  String?
+  importType        ImportType
+  fileName          String
+  fileHash          String?
+  status            ImportStatus @default(PENDING)
+  columnMappingJson Json?
+  totalRows         Int          @default(0)
+  validRows         Int          @default(0)
+  importedRows      Int          @default(0)
+  skippedRows       Int          @default(0)
+  errorRows         Int          @default(0)
+  summaryJson       Json?
+  createdAt         DateTime     @default(now())
+  completedAt       DateTime?
+
+  business   Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  store      Store?        @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  uploadedBy User?         @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+  errors     ImportError[]
+  sales      Sale[]
+
+  @@index([businessId, createdAt])
+  @@index([businessId, fileHash])
+}
+
+// 18. ImportError
+model ImportError {
+  id          String   @id @default(cuid())
+  businessId  String
+  importJobId String
+  rowNumber   Int
+  field       String
+  rawValue    String?
+  message     String
+  rawRowJson  Json?
+  createdAt   DateTime @default(now())
+
+  business  Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  importJob ImportJob @relation(fields: [importJobId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, importJobId])
+}
+
+// ============================================================================
+// AUTOMATION, MESSAGING & INTELLIGENCE ENTITIES
+// ============================================================================
+
+// 19. CampaignTemplate
+model CampaignTemplate {
+  id         String         @id @default(cuid())
+  businessId String?
+  name       String
+  channel    ConsentChannel
+  category   String
+  subject    String?
+  body       String
+  variables  String[]       @default([])
+  isSystem   Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  business  Business?  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
+
+  @@index([businessId])
+}
+
+// 20. Campaign
+model Campaign {
+  id                String          @id @default(cuid())
+  businessId        String
+  templateId        String?
+  name              String
+  channel           ConsentChannel
+  segment           CustomerSegment
+  segmentFilterJson Json?
+  subject           String?
+  messagePreview    String
+  status            CampaignStatus  @default(DRAFT)
+  targetCount       Int             @default(0)
+  consentedCount    Int             @default(0)
+  sentCount         Int             @default(0)
+  failedCount       Int             @default(0)
+  deliveryMode      String          @default("SIMULATED")
+  createdByUserId   String?
+  approvedByUserId  String?
+  approvedAt        DateTime?
+  sentAt            DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  template CampaignTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status])
+}
+
+// 21. Automation
+model Automation {
+  id          String    @id @default(cuid())
+  businessId  String
+  name        String
+  triggerType String
+  channel     String
+  configJson  Json?
+  isActive    Boolean   @default(false)
+  lastRunAt   DateTime?
+  lastStatus  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+}
+
+// 22. BusinessReport
+model BusinessReport {
+  id                String   @id @default(cuid())
+  businessId        String
+  generatedByUserId String?
+  reportType        String
+  title             String
+  filtersJson       Json?
+  summaryJson       Json?
+  format            String   @default("JSON")
+  createdAt         DateTime @default(now())
+
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  generatedBy User?    @relation(fields: [generatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+}
+
+// 23. AIInsight
+model AIInsight {
+  id               String   @id @default(cuid())
+  businessId       String
+  createdByUserId  String?
+  category         String
+  title            String
+  summary          String
+  language         String   @default("en")
+  provider         String   @default("deterministic")
+  dataEvidenceJson Json?
+  status           String   @default("OPEN")
+  createdAt        DateTime @default(now())
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+}
+
+model DeadStockRecommendation {
+  id                   String               @id @default(cuid())
+  businessId           String
+  productId            String
+  productVariantId     String?
+  storeId              String?
+  actionType           DeadStockActionType
+  currentStock         Int
+  costValue            Decimal?             @db.Decimal(14, 2)
+  retailValue          Decimal              @db.Decimal(14, 2)
+  suggestedDiscountPct Decimal?             @db.Decimal(5, 2)
+  suggestedPrice       Decimal?             @db.Decimal(12, 2)
+  marginFloorPct       Decimal              @db.Decimal(5, 2)
+  belowMarginFloor     Boolean              @default(false)
+  estimatedRecoveryMin Decimal              @db.Decimal(14, 2)
+  estimatedRecoveryMax Decimal              @db.Decimal(14, 2)
+  rationale            String
+  status               RecommendationStatus @default(PENDING_APPROVAL)
+  approvedByUserId     String?
+  approvedAt           DateTime?
+  ownerNotes           String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status])
+}
+
+// ============================================================================
+// PLATFORM ADMIN, SUBSCRIPTIONS, LEADS & AUDIT ENTITIES
+// ============================================================================
+
+// 24. Subscription
+model Subscription {
+  id           String             @id @default(cuid())
+  businessId   String
+  planCode     String
+  planName     String
+  status       SubscriptionStatus @default(TRIAL)
+  billingCycle String             @default("MONTHLY")
+  priceInr     Decimal            @db.Decimal(10, 2)
+  maxStores    Int                @default(3)
+  maxUsers     Int                @default(10)
+  startsAt     DateTime           @default(now())
+  endsAt       DateTime?
+  notes        String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, status])
+}
+
+// 25. Lead (Agency website enquiries, demo requests & consultations)
+model Lead {
+  id               String            @id @default(cuid())
+  leadType         LeadType
+  fullName         String
+  businessName     String
+  mobile           String
+  email            String
+  city             String
+  businessCategory BusinessCategory?
+  outletsCount     Int?
+  serviceInterest  String?
+  message          String?
+  sourcePage       String?
+  status           LeadStatus        @default(NEW)
+  assignedToUserId String?
+  internalNotes    String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  assignedTo User? @relation("LeadAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([leadType])
+}
+
+// 26. AuditLog
+model AuditLog {
+  id           String   @id @default(cuid())
+  businessId   String?
+  userId       String?
+  action       String
+  entityType   String
+  entityId     String?
+  metadataJson Json?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([action])
+}
+
+model SupportTicket {
+  id         String   @id @default(cuid())
+  businessId String
+  userId     String?
+  subject    String
+  message    String
+  priority   String   @default("NORMAL")
+  status     String   @default("OPEN")
+  resolution String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status])
+}
+
+model SystemSetting {
+  key         String   @id
+  valueJson   Json
+  description String?
+  updatedAt   DateTime @updatedAt
+}

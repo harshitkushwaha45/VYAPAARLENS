@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: vyapaarlens-api
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm --workspace=@vyapaarlens/shared run build && npx prisma generate --schema=apps/api/prisma/schema.prisma && npm --workspace=@vyapaarlens/api run build
+    startCommand: npx prisma db push --schema=apps/api/prisma/schema.prisma && npm --workspace=@vyapaarlens/api run start
+    healthCheckPath: /api/public/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: AGENCY_APP_URL
+        sync: false
+      - key: RETAIL_APP_URL
+        sync: false
